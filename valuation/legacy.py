@@ -10160,12 +10160,20 @@ def build_xlsx_formula(tm: Terms, full, b0, b1, b2, ca, conv, eir, attach=None, 
     stp_lo, stp_hi = step_mapper(tm, n, dt_)
     # 의무보유가 미루는 두 시작점 — 엔진의 lock_delay 와 같은 값을 쓴다.
     _lk_cs, _lk_ps = lock_delay(tm)
+    # 의무보유는 매도청구에 딸린 약정이다. 평가기준일 뒤에 행사할 수 있는 매도청구 노드가 하나도
+    # 없으면(행사기간이 이미 끝남) 엔진은 매도청구권을 0 으로 두고 의무보유도 보지 않는다
+    # (decompose 의 has_call). 수식 조서도 같은 기준으로 시작 지연을 걸지 않는다 — 걸면 매도청구
+    # 대상 물량만 전환이 늦어져 유무가치비교법 차액이 0 이 아니게 된다.
+    _EA0 = exercise_amounts(tm, n, dt_)
+    _has_call = tm.k_w > 0 and any(_EA0["k_on"](i) for i in range(n+1))
+    if not _has_call:
+        _lk_cs, _lk_ps = tm.cv_s, tm.p_s
     # 의무보유가 걸린 마지막 노드 — 엔진과 같은 값 (lock_end_step). 같은 계약일의 마지막
     # 매도청구 노드까지 묶이므로, 전환·조기상환 시작은 그 다음 노드보다 이를 수 없다.
-    _LKEND = lock_end_step(tm, n, dt_)
+    _LKEND = lock_end_step(tm, n, dt_) if _has_call else -1
     # 콜 한도와 의무보유 비율이 다르면 의무보유가 없는 몫을 따로 잰다 (엔진 call_mix 와 같은 나눔).
     _LKW = lock_share(tm)
-    _split_lock = (tm.k_w > 0 and not issuer_redeem(tm) and int(tm.k_hold) == 1
+    _split_lock = (_has_call and tm.k_w > 0 and not issuer_redeem(tm) and int(tm.k_hold) == 1
                    and _LKW < tm.k_w - 1e-12)
     _lk_cs_st = max(stp_lo(_lk_cs), _LKEND + 1)
     _lk_ps_st = max(stp_lo(_lk_ps), _LKEND + 1) if int(tm.k_lock_put) else stp_lo(_lk_ps)
